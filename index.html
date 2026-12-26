@@ -1,0 +1,91 @@
+<!DOCTYPE html>
+<html lang="bn"><head><meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>ABID VIDEO</title>
+<style>
+*{box-sizing:border-box;font-family:sans-serif}body{margin:0;background:#0f0f0f;color:#fff}
+header{position:sticky;top:0;background:#000;padding:12px;display:flex;gap:8px;align-items:center;z-index:9}
+.logo{color:red;font-weight:900;font-size:20px;white-space:nowrap}
+input,textarea{width:100%;padding:12px;margin:6px 0;border-radius:10px;border:1px solid #333;background:#1a1a1a;color:#fff}
+button{padding:11px 16px;border:0;border-radius:20px;background:red;color:#fff;font-weight:bold;cursor:pointer}
+.gray{background:#333}.card{background:#1a1a1a;margin:12px;border-radius:14px;overflow:hidden}
+video{width:100%;max-height:420px;background:#000}.p{padding:12px}
+.row{display:flex;gap:8px;align-items:center}.row button{flex:1}
+small{color:#aaa}.hidden{display:none}.comment{background:#222;padding:8px;border-radius:8px;margin:6px 0}
+#msg{text-align:center;color:#0f0;padding:8px}
+</style></head><body>
+<header><div class="logo">▶ ABID VIDEO</div>
+<input id="search" placeholder="ভিডিও খুঁজুন..." oninput="render()">
+<button id="authBtn" onclick="showAuth()">লগইন</button></header>
+<div id="msg"></div>
+
+<div id="authBox" class="p hidden">
+<h3>লগইন / নতুন অ্যাকাউন্ট</h3>
+<input id="name" placeholder="তোমার নাম (নতুন হলে)">
+<input id="email" type="email" placeholder="ইমেইল">
+<input id="pass" type="password" placeholder="পাসওয়ার্ড (কমপক্ষে ৬ অক্ষর)">
+<div class="row"><button onclick="login()">লগইন</button>
+<button class="gray" onclick="signup()">নতুন অ্যাকাউন্ট</button></div>
+<button class="gray" style="width:100%;margin-top:8px" onclick="logout()">লগআউট</button>
+</div>
+
+<div id="upBox" class="p hidden">
+<h3>🎬 ভিডিও আপলোড</h3>
+<input id="title" placeholder="ভিডিওর নাম">
+<input id="file" type="file" accept="video/*">
+<button style="width:100%" onclick="upload()">আপলোড করো</button>
+</div>
+
+<div id="feed"></div>
+
+<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-auth-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore-compat.js"></script>
+<script>
+firebase.initializeApp({apiKey:"AIzaSyBCDWC4MiwHTB6dGcWKKG56J1nmF-XdsmY",authDomain:"abid-video.firebaseapp.com",projectId:"abid-video",storageBucket:"abid-video.firebasestorage.app",messagingSenderId:"637342937584",appId:"1:637342937584:web:0193663461a7ea4de5ed35"});
+const auth=firebase.auth(),db=firebase.firestore();
+let user=null,videos=[];
+const $=id=>document.getElementById(id);
+const say=t=>$('msg').textContent=t;
+function showAuth(){$('authBox').classList.toggle('hidden')}
+auth.onAuthStateChanged(u=>{user=u;$('upBox').classList.toggle('hidden',!u);
+$('authBtn').textContent=u?(u.displayName||'আমি'):'লগইন';render()});
+async function signup(){try{let r=await auth.createUserWithEmailAndPassword($('email').value,$('pass').value);
+await r.user.updateProfile({displayName:$('name').value||'User'});say('✅ অ্যাকাউন্ট হয়েছে')}catch(e){say(e.message)}}
+async function login(){try{await auth.signInWithEmailAndPassword($('email').value,$('pass').value);say('✅ লগইন হয়েছে')}catch(e){say(e.message)}}
+function logout(){auth.signOut();say('লগআউট হয়েছে')}
+async function upload(){let f=$('file').files[0];if(!f)return say('আগে ভিডিও বেছে নাও');
+say('⏳ আপলোড হচ্ছে, অপেক্ষা করো...');
+let fd=new FormData();fd.append('file',f);fd.append('upload_preset','abidvideo');
+let r=await fetch('https://api.cloudinary.com/v1_1/c5ojs2f7/video/upload',{method:'POST',body:fd});
+let d=await r.json();if(!d.secure_url)return say('❌ আপলোড হয়নি');
+await db.collection('videos').add({title:$('title').value||'ভিডিও',url:d.secure_url,
+uid:user.uid,owner:user.displayName||user.email,likes:[],comments:[],
+time:firebase.firestore.FieldValue.serverTimestamp()});
+say('🎉 ভিডিও আপলোড হয়েছে');$('title').value='';$('file').value=''}
+db.collection('videos').orderBy('time','desc').onSnapshot(s=>{
+videos=s.docs.map(d=>({id:d.id,...d.data()}));render()});
+function render(){let q=$('search').value.toLowerCase();
+$('feed').innerHTML=videos.filter(v=>v.title.toLowerCase().includes(q)).map(v=>`
+<div class="card"><video src="${v.url}" controls playsinline></video><div class="p">
+<b>${v.title}</b><br><small>👤 ${v.owner||''}</small>
+<div class="row" style="margin-top:8px">
+<button class="gray" onclick="like('${v.id}')">❤️ ${(v.likes||[]).length}</button>
+<button class="gray" onclick="share('${v.url}')">↗ শেয়ার</button>
+${user&&user.uid==v.uid?`<button onclick="del('${v.id}')">🗑 ডিলিট</button>`:''}
+</div>
+<div>${(v.comments||[]).map(c=>`<div class="comment"><b>${c.name}:</b> ${c.text}</div>`).join('')}</div>
+<div class="row"><input id="c-${v.id}" placeholder="কমেন্ট লেখো...">
+<button onclick="comment('${v.id}')">পাঠাও</button></div>
+</div></div>`).join('')||'<p style="text-align:center">এখনো কোনো ভিডিও নেই</p>'}
+async function like(id){if(!user)return say('আগে লগইন করো');
+let v=videos.find(x=>x.id==id),likes=v.likes||[];
+likes=likes.includes(user.uid)?likes.filter(x=>x!=user.uid):[...likes,user.uid];
+await db.collection('videos').doc(id).update({likes})}
+async function comment(id){if(!user)return say('আগে লগইন করো');
+let t=$('c-'+id).value.trim();if(!t)return;
+await db.collection('videos').doc(id).update({comments:firebase.firestore.FieldValue.arrayUnion(
+{name:user.displayName||'User',text:t})})}
+async function del(id){if(confirm('ভিডিওটা ডিলিট করবে?'))await db.collection('videos').doc(id).delete()}
+function share(url){navigator.share?navigator.share({title:'ABID VIDEO',url}):(navigator.clipboard.writeText(url),say('✅ লিংক কপি হয়েছে'))}
+</script></body></html>
